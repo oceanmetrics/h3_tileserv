@@ -1,0 +1,433 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <title>H3T Tile Viewer - MapLibre GL JS</title>
+    <meta name="viewport" content="initial-scale=1,maximum-scale=1,user-scalable=no">
+    <script src="https://unpkg.com/maplibre-gl@4/dist/maplibre-gl.js"></script>
+    <link href="https://unpkg.com/maplibre-gl@4/dist/maplibre-gl.css" rel="stylesheet">
+    <!-- H3J H3T Plugin -->
+    <script src="https://unpkg.com/h3j-h3t@latest/dist/h3t.js"></script>
+    <style>
+        body { 
+            margin: 0; 
+            padding: 0; 
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+        }
+        #map { 
+            position: absolute; 
+            top: 0; 
+            bottom: 0; 
+            width: 100%; 
+        }
+        
+        .map-overlay {
+            position: absolute;
+            top: 10px;
+            right: 10px;
+            background: rgba(255, 255, 255, 0.95);
+            padding: 15px;
+            border-radius: 8px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.15);
+            font-size: 13px;
+            max-width: 300px;
+            z-index: 1;
+        }
+        
+        .legend {
+            position: absolute;
+            bottom: 30px;
+            right: 10px;
+            background: rgba(255, 255, 255, 0.95);
+            padding: 15px;
+            border-radius: 8px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.15);
+            font-size: 12px;
+            z-index: 1;
+        }
+        
+        .legend h4 {
+            margin: 0 0 10px 0;
+            font-size: 13px;
+            font-weight: 600;
+        }
+        
+        .legend-item {
+            display: flex;
+            align-items: center;
+            margin: 5px 0;
+        }
+        
+        .legend-color {
+            width: 30px;
+            height: 15px;
+            margin-right: 8px;
+            border-radius: 2px;
+        }
+        
+        .control-panel {
+            margin-bottom: 15px;
+        }
+        
+        .control-panel h3 {
+            margin: 0 0 10px 0;
+            font-size: 14px;
+            font-weight: 600;
+        }
+        
+        .control-group {
+            margin: 8px 0;
+        }
+        
+        .control-group label {
+            display: block;
+            margin-bottom: 4px;
+            font-weight: 500;
+            font-size: 12px;
+            color: #333;
+        }
+        
+        .control-group input,
+        .control-group select {
+            width: 100%;
+            padding: 6px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            font-size: 12px;
+        }
+        
+        button {
+            background: #3388ff;
+            color: white;
+            border: none;
+            padding: 8px 16px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 12px;
+            font-weight: 500;
+            width: 100%;
+            margin-top: 10px;
+        }
+        
+        button:hover {
+            background: #2268d8;
+        }
+        
+        #info {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            background: rgba(255, 255, 255, 0.95);
+            padding: 10px 15px;
+            border-radius: 8px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.15);
+            font-size: 12px;
+            z-index: 1;
+            max-width: 250px;
+        }
+        
+        .popup-content {
+            font-size: 12px;
+        }
+        
+        .popup-content strong {
+            display: block;
+            margin-bottom: 5px;
+            color: #333;
+        }
+        
+        .popup-content div {
+            margin: 3px 0;
+            color: #666;
+        }
+    </style>
+</head>
+<body>
+    <div id="map"></div>
+    
+    <div id="info">
+        <strong>H3 Tile Viewer</strong>
+        <div id="h3-count">Loading...</div>
+    </div>
+    
+    <div class="map-overlay">
+        <div class="control-panel">
+            <h3>🗺️ Data Source</h3>
+            
+            <div class="control-group">
+                <label>API Endpoint</label>
+                <input type="text" id="api-url" value="http://localhost:8000/tiles/{z}/{x}/{y}.h3t">
+            </div>
+            
+            <div class="control-group">
+                <label>Database Path</label>
+                <input type="text" id="db-path" value="/tmp/test_marine_data.duckdb">
+            </div>
+            
+            <div class="control-group">
+                <label>SQL Query</label>
+                <select id="query-preset">
+                    <option value="species">Species Richness</option>
+                    <option value="observations">Observation Count</option>
+                    <option value="temperature">Temperature</option>
+                    <option value="custom">Custom...</option>
+                </select>
+            </div>
+            
+            <div class="control-group" id="custom-sql-group" style="display:none;">
+                <label>Custom SQL</label>
+                <textarea id="custom-sql" rows="4" style="width: 100%; font-size: 11px; font-family: monospace;"></textarea>
+            </div>
+            
+            <button onclick="updateLayer()">Update Layer</button>
+        </div>
+    </div>
+    
+    <div class="legend">
+        <h4>Species Richness</h4>
+        <div class="legend-item">
+            <div class="legend-color" style="background: #fee5d9;"></div>
+            <span>1-5 species</span>
+        </div>
+        <div class="legend-item">
+            <div class="legend-color" style="background: #fcae91;"></div>
+            <span>6-10 species</span>
+        </div>
+        <div class="legend-item">
+            <div class="legend-color" style="background: #fb6a4a;"></div>
+            <span>11-15 species</span>
+        </div>
+        <div class="legend-item">
+            <div class="legend-color" style="background: #cb181d;"></div>
+            <span>16+ species</span>
+        </div>
+    </div>
+
+    <script>
+        // Initialize the map
+        const map = new maplibregl.Map({
+            container: 'map',
+            style: {
+                version: 8,
+                sources: {
+                    'carto-light': {
+                        type: 'raster',
+                        tiles: [
+                            'https://a.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png',
+                            'https://b.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png',
+                            'https://c.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png'
+                        ],
+                        tileSize: 256,
+                        attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors © <a href="https://carto.com/attributions">CARTO</a>'
+                    }
+                },
+                layers: [{
+                    id: 'carto-light-layer',
+                    type: 'raster',
+                    source: 'carto-light',
+                    minzoom: 0,
+                    maxzoom: 22
+                }]
+            },
+            center: [-70, 40],  // North Atlantic
+            zoom: 6,
+            pitch: 0,
+            bearing: 0
+        });
+
+        // Add navigation controls
+        map.addControl(new maplibregl.NavigationControl(), 'top-left');
+        
+        // Add scale
+        map.addControl(new maplibregl.ScaleControl(), 'bottom-left');
+
+        // SQL query presets
+        const queryPresets = {
+            species: `
+                SELECT 
+                    h3_res8 as h3,
+                    COUNT(DISTINCT species_id) as species_richness,
+                    COUNT(*) as obs_count
+                FROM observations
+                WHERE quality_flag = 'VALIDATED'
+                GROUP BY h3_res8
+            `,
+            observations: `
+                SELECT 
+                    h3_res8 as h3,
+                    COUNT(*) as observation_count,
+                    AVG(temperature) as avg_temp
+                FROM observations
+                WHERE quality_flag = 'VALIDATED'
+                GROUP BY h3_res8
+            `,
+            temperature: `
+                SELECT 
+                    h3_res8 as h3,
+                    AVG(temperature) as avg_temperature,
+                    MIN(temperature) as min_temp,
+                    MAX(temperature) as max_temp
+                FROM observations
+                WHERE quality_flag = 'VALIDATED'
+                GROUP BY h3_res8
+            `
+        };
+
+        // Handle query preset changes
+        document.getElementById('query-preset').addEventListener('change', function(e) {
+            const customGroup = document.getElementById('custom-sql-group');
+            const customSql = document.getElementById('custom-sql');
+            
+            if (e.target.value === 'custom') {
+                customGroup.style.display = 'block';
+            } else {
+                customGroup.style.display = 'none';
+                customSql.value = queryPresets[e.target.value];
+            }
+        });
+
+        // Initialize with species preset
+        document.getElementById('custom-sql').value = queryPresets.species;
+
+        function getCurrentSQL() {
+            const preset = document.getElementById('query-preset').value;
+            if (preset === 'custom') {
+                return document.getElementById('custom-sql').value;
+            }
+            return queryPresets[preset];
+        }
+
+        function updateLayer() {
+            const apiUrl = document.getElementById('api-url').value;
+            const dbPath = document.getElementById('db-path').value;
+            const sql = getCurrentSQL();
+            
+            // Build tile URL with query parameters
+            const params = new URLSearchParams({
+                db: dbPath,
+                sql: sql,
+                properties: 'species_richness,obs_count,observation_count,avg_temp,avg_temperature,min_temp,max_temp'
+            });
+            
+            const tileUrl = apiUrl + '?' + params.toString();
+            
+            // Remove existing source and layer
+            if (map.getLayer('h3-fill')) {
+                map.removeLayer('h3-fill');
+            }
+            if (map.getLayer('h3-outline')) {
+                map.removeLayer('h3-outline');
+            }
+            if (map.getSource('h3-tiles')) {
+                map.removeSource('h3-tiles');
+            }
+            
+            // Add H3T source using h3j-h3t plugin
+            map.addSource('h3-tiles', {
+                type: 'vector',
+                tiles: [tileUrl],
+                minzoom: 0,
+                maxzoom: 14
+            });
+            
+            // Add fill layer
+            map.addLayer({
+                id: 'h3-fill',
+                type: 'fill',
+                source: 'h3-tiles',
+                'source-layer': 'default',  // H3T uses 'default' source layer
+                paint: {
+                    'fill-color': [
+                        'interpolate',
+                        ['linear'],
+                        ['coalesce', ['get', 'species_richness'], ['get', 'observation_count'], ['get', 'avg_temperature'], 0],
+                        0, '#fee5d9',
+                        5, '#fcae91',
+                        10, '#fb6a4a',
+                        15, '#cb181d'
+                    ],
+                    'fill-opacity': 0.7
+                }
+            });
+            
+            // Add outline layer
+            map.addLayer({
+                id: 'h3-outline',
+                type: 'line',
+                source: 'h3-tiles',
+                'source-layer': 'default',
+                paint: {
+                    'line-color': '#ffffff',
+                    'line-width': 0.5,
+                    'line-opacity': 0.3
+                }
+            });
+            
+            console.log('Layer updated with URL:', tileUrl);
+        }
+
+        // Update layer when map loads
+        map.on('load', function() {
+            updateLayer();
+            
+            // Add click handler for popup
+            map.on('click', 'h3-fill', function(e) {
+                if (e.features.length > 0) {
+                    const props = e.features[0].properties;
+                    
+                    let content = '<div class="popup-content">';
+                    content += '<strong>H3 Cell Properties</strong>';
+                    
+                    Object.keys(props).forEach(key => {
+                        if (key !== 'h3') {
+                            const value = props[key];
+                            const displayValue = typeof value === 'number' ? 
+                                value.toFixed(2) : value;
+                            content += `<div>${key}: ${displayValue}</div>`;
+                        }
+                    });
+                    
+                    content += '</div>';
+                    
+                    new maplibregl.Popup()
+                        .setLngLat(e.lngLat)
+                        .setHTML(content)
+                        .addTo(map);
+                }
+            });
+            
+            // Change cursor on hover
+            map.on('mouseenter', 'h3-fill', function() {
+                map.getCanvas().style.cursor = 'pointer';
+            });
+            
+            map.on('mouseleave', 'h3-fill', function() {
+                map.getCanvas().style.cursor = '';
+            });
+            
+            // Update cell count
+            map.on('data', function(e) {
+                if (e.sourceId === 'h3-tiles' && e.isSourceLoaded) {
+                    const features = map.querySourceFeatures('h3-tiles', {
+                        sourceLayer: 'default'
+                    });
+                    document.getElementById('h3-count').innerHTML = 
+                        `<div>Loaded: ${features.length} H3 cells</div>` +
+                        `<div>Zoom: ${Math.floor(map.getZoom())}</div>`;
+                }
+            });
+        });
+        
+        // Log map events for debugging
+        map.on('error', function(e) {
+            console.error('Map error:', e);
+        });
+        
+        map.on('sourcedataloading', function(e) {
+            if (e.sourceId === 'h3-tiles') {
+                console.log('Loading H3 tiles...');
+            }
+        });
+    </script>
+</body>
+</html>
